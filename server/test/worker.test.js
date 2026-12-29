@@ -1,6 +1,6 @@
 import test, { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { getPlatformProxy } from 'wrangler';
 import worker from '../src/index.js';
 
@@ -11,12 +11,13 @@ let platform, db;
 before(async () => {
   platform = await getPlatformProxy({ configPath: new URL('wrangler.jsonc', root).pathname, persist: false });
   db = platform.env.DB;
-  const sql = readFileSync(new URL('migrations/0001_init.sql', root), 'utf8')
+  const sql = readdirSync(new URL('migrations', root)).sort()
+    .map((f) => readFileSync(new URL(`migrations/${f}`, root), 'utf8')).join('\n')
     .replace(/--.*$/gm, '');
   for (const s of sql.split(';')) if (s.trim()) await db.prepare(s).run();
 });
 after(() => platform.dispose());
-beforeEach(() => db.batch([db.prepare('DELETE FROM locations'), db.prepare('DELETE FROM commands')]));
+beforeEach(() => db.batch([db.prepare('DELETE FROM locations'), db.prepare('DELETE FROM commands'), db.prepare('DELETE FROM sensor_data')]));
 
 const call = (path, init) => worker.fetch(new Request(`http://api.test${path}`, init), platform.env);
 const rows = async () => (await db.prepare('SELECT * FROM locations ORDER BY ts').all()).results;
@@ -104,4 +105,25 @@ test('everything the old pass-through exposed is closed', async () => {
   assert.equal((await call('/rest/v1/commands', { method: 'POST', body: '{}' })).status, 404);
   assert.equal((await call('/rest/v1/commands?id=eq.x', { method: 'PATCH', body: '{"status":"pending"}' })).status, 400);
   assert.equal((await call('/health')).status, 200);
+});
+
+test('air monitor readings need the key', async () => {
+  // Same body and headers as syncToSupabase() in the air monitor firmware.
+  const post = (key, body, env = { ...platform.env, SENSOR_KEY: 'k'.repeat(32) }) =>
+    worker.fetch(new Request('https://api.test/rest/v1/sensor_data', {
+      method: 'POST', body: JSON.stringify(body),
+      headers: { 'content-type': 'application/json', apikey: key, prefer: 'return=minimal' },
+    }), env);
+  const reading = { temp: 29.4, humidity: 71.2, aqi: 2, aqi_us: 48, tvoc: 120, co2: 640, heat_index: 34.1 };
+
+  assert.equal((await post('wrong', reading)).status, 401);
+  assert.equal((await post('k'.repeat(32), reading, platform.env)).status, 401); // secret not set
+  assert.equal((await post('k'.repeat(32), {})).status, 400);
+  assert.equal((await post('k'.repeat(32), reading)).status, 201);
+  assert.equal((await post('k'.repeat(32), { temp: 29.5, humidity: null })).status, 201);
+
+  const { results } = await db.prepare('SELECT * FROM sensor_data ORDER BY id').all();
+  assert.equal(results.length, 2);
+  assert.ok(Math.abs(results[0].ts - Date.now() / 1000) < 5);
+  assert.deepEqual([results[0].temp, results[0].co2, results[1].humidity], [29.4, 640, null]);
 });

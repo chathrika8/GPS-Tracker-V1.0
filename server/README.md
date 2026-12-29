@@ -1,6 +1,8 @@
-# gps-proxy: tracker server
+# gps-proxy: device server
 
-A Cloudflare Worker backed by a D1 database (`gps-tracker`). It replaces the
+A Cloudflare Worker backed by a D1 database (`gps-tracker`). It receives data
+from the GPS tracker and the home air quality monitor. The dashboard at
+homeiot.diy reads the same database. It replaces the
 old Worker that forwarded to Supabase.
 
 | Request | Purpose |
@@ -8,12 +10,13 @@ old Worker that forwarded to Supabase.
 | `POST /uplink` | Store a batch of fixes (binary, short-key JSON or v1.0 JSON) |
 | `GET /rest/v1/commands?device_id=eq.X&status=eq.pending` | Device polls for commands |
 | `PATCH /rest/v1/commands?id=eq.X` | Device acknowledges a command |
+| `POST /rest/v1/sensor_data` | Store an air monitor reading; needs the key below |
 | `GET /health` | Returns `ok` |
 
 Everything else is a 404. The `/rest/v1` paths look like Supabase's because
 flashed devices already use them.
 
-The device has no TLS, so these requests are not authenticated. Someone who
+The tracker has no TLS, so its requests are not authenticated. Someone who
 knows a device ID could upload fake fixes or read its pending commands. They
 can't read locations or create commands through this Worker.
 
@@ -62,6 +65,18 @@ Commands: `reboot`, `wifi_on`, `wifi_off`, `force_ota`, `set_schedule`,
 
 Add its `DEVICE_ID` to `KNOWN_DEVICES` in `src/index.js`. Until then its
 binary uploads are stored under a hex ID.
+
+## Air quality monitor
+
+In `secrets.h` of AirQualityMonitor_home_c3, set these and re-flash:
+
+```cpp
+const char* supabaseUrl = "https://api.homeiot.diy/rest/v1/sensor_data";
+const char* anonKey = "<SENSOR_KEY>";
+```
+
+The key is the Worker secret `SENSOR_KEY`. To change it:
+`npx wrangler secret put SENSOR_KEY`.
 
 ## Test
 

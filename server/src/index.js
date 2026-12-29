@@ -1,11 +1,12 @@
-// gps-proxy: the tracker's server. Decodes uploads into D1 and hands out
-// remote commands. The SIM800L can't do modern TLS, so the device talks to
-// this Worker over plain HTTP.
+// gps-proxy: the server for the GPS tracker and the home air quality monitor.
+// Decodes uploads into D1 and hands out remote commands. The tracker's SIM800L
+// can't do modern TLS, so it talks to this Worker over plain HTTP.
 //
 // Only the requests the firmware makes are allowed:
 //   POST  /uplink                                              store a batch
 //   GET   /rest/v1/commands?device_id=eq.X&status=eq.pending   poll commands
 //   PATCH /rest/v1/commands?id=eq.X                            acknowledge one
+//   POST  /rest/v1/sensor_data                                 air monitor reading
 //   GET   /health
 //
 // The /rest/v1 paths and eq. filters are the Supabase ones the firmware
@@ -39,6 +40,9 @@ export default {
       if (url.pathname === '/rest/v1/commands') {
         if (request.method === 'GET') return await pollCommands(url, env);
         if (request.method === 'PATCH') return await ackCommand(request, url, env);
+      }
+      if (url.pathname === '/rest/v1/sensor_data' && request.method === 'POST') {
+        return await storeReading(request, env);
       }
       return text('Not found', 404);
     } catch (e) {
@@ -183,6 +187,29 @@ async function ackCommand(request, url, env) {
       WHERE id = ? AND status = 'pending'`,
   ).bind(body.status, id).run();
   return text('OK');
+}
+
+// ─── Air quality monitor ────────────────────────────────────────
+const READING_FIELDS = ['temp', 'humidity', 'aqi', 'aqi_us', 'tvoc', 'co2', 'heat_index'];
+
+async function storeReading(request, env) {
+  if (!keyMatches(request.headers.get('apikey'), env.SENSOR_KEY)) return text('UNAUTHORIZED', 401);
+  if (Number(request.headers.get('content-length')) > 2048) return text('TOO LARGE', 413);
+  const body = await request.json().catch(() => null);
+  const values = READING_FIELDS.map((f) => num(body?.[f]));
+  if (values.every((v) => v === null)) throw new BadRequest('no readings');
+  await env.DB.prepare(
+    `INSERT INTO sensor_data (${READING_FIELDS.join(', ')}) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(...values).run();
+  return text('OK', 201);
+}
+
+// Fails closed when the secret isn't set.
+function keyMatches(given, expected) {
+  if (!given || !expected || given.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= given.charCodeAt(i) ^ expected.charCodeAt(i);
+  return diff === 0;
 }
 
 // ─── Helpers ────────────────────────────────────────────────────

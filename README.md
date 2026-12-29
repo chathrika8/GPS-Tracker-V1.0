@@ -97,7 +97,7 @@ GPIO  1       ──► Button B (BACK / HANG)
 - **Wi-Fi OTA** - over-the-air firmware updates via GitHub Releases checked every 6 hours
 - **Remote command polling** - dashboard can push commands (schedule updates, reboot, etc.) after each successful uplink
 - **Tracking Schedule** - configurable time windows (up to 4) stored in NVS; checked every minute
-- **Deep Sleep** - long-press BTN_B enters deep sleep; SIM800L RTC alarm can wake the device
+- **Deep Sleep** - the remote `sleep` command enters deep sleep; SIM800L RTC alarm can wake the device
 - **Battery monitoring** - voltage + percentage via `AT+CBC`, updated every 60 s
 - **Uplink diagnostics** - HTTP code, TCP stage, bytes sent all visible on-screen
 
@@ -252,7 +252,7 @@ Cycle through screens with **BTN_A short press**.
 | **BTN_A** | Long | Toggle display on/off |
 | **BTN_B** | Short (Screen 4) | Trigger connectivity ping test |
 | **BTN_B** | Short (Screen 6) | Toggle Wi-Fi on/off |
-| **BTN_B** | Long | Enter deep sleep |
+| **BTN_B** | Long | Toggle the clock screen |
 
 ---
 
