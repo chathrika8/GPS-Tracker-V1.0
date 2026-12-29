@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Same name as the live Worker, so a deploy replaces it and
+  // api.homeiot.diy keeps pointing at it.
+  "name": "gps-proxy",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "gps-tracker",
+      "database_id": "d21e0e81-298b-4f33-a038-8fac80bf6d8b",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+# gps-proxy: tracker server
+
+A Cloudflare Worker backed by a D1 database (`gps-tracker`). It replaces the
+old Worker that forwarded to Supabase.
+
+| Request | Purpose |
+|---|---|
+| `POST /uplink` | Store a batch of fixes (binary, short-key JSON or v1.0 JSON) |
+| `GET /rest/v1/commands?device_id=eq.X&status=eq.pending` | Device polls for commands |
+| `PATCH /rest/v1/commands?id=eq.X` | Device acknowledges a command |
+| `GET /health` | Returns `ok` |
+
+Everything else is a 404. The `/rest/v1` paths look like Supabase's because
+flashed devices already use them.
+
+The device has no TLS, so these requests are not authenticated. Someone who
+knows a device ID could upload fake fixes or read its pending commands. They
+can't read locations or create commands through this Worker.
+
+## Deploy
+
+With Git (Workers & Pages → `gps-proxy` → Settings → Builds → connect this repo):
+
+- Root directory: `server`
+- Deploy command: `npx wrangler deploy`
+
+Or from a computer:
+
+```sh
+cd server
+npm install
+npx wrangler login
+npm run deploy
+```
+
+The Worker keeps its name, so `api.homeiot.diy` keeps pointing at it. Check it:
+
+```sh
+curl http://api.homeiot.diy/health                          # ok
+curl -i http://api.homeiot.diy/rest/v1/locations            # 404
+```
+
+To undo a deploy: `gps-proxy` → Deployments → roll back.
+
+## Database
+
+The schema is in `migrations/` and is already applied to the live database.
+After adding a migration, run `npm run migrate`.
+
+Send a command from D1 → `gps-tracker` → Console:
+
+```sql
+INSERT INTO commands (device_id, command, params)
+VALUES ('GPS-001', 'set_schedule',
+        '{"enabled":true,"timezone":"+05:30","windows":[{"start":"08:00","end":"18:00"}]}');
+```
+
+Commands: `reboot`, `wifi_on`, `wifi_off`, `force_ota`, `set_schedule`,
+`set_schedule_off`, `sleep`.
+
+## Add a device
+
+Add its `DEVICE_ID` to `KNOWN_DEVICES` in `src/index.js`. Until then its
+binary uploads are stored under a hex ID.
+
+## Test
+
+```sh
+npm test
+```

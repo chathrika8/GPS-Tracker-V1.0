@@ -17,3 +17,8 @@ build.log
 # ── macOS junk ──
 .DS_Store
 **/.DS_Store
+
+# ── Server (Cloudflare Worker) ──
+node_modules/
+.wrangler/
+.dev.vars*
