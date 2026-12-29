@@ -61,6 +61,23 @@ VALUES ('GPS-001', 'set_schedule',
 Commands: `reboot`, `wifi_on`, `wifi_off`, `force_ota`, `set_schedule`,
 `set_schedule_off`, `sleep`.
 
+### Demo data
+
+`scripts/demo-data.mjs` writes a month of made-up drives around Colombo and air
+readings, ending now. The routes come from the public OSRM server.
+
+```sh
+node scripts/demo-data.mjs demo.sql
+npx wrangler d1 execute gps-tracker --remote --file demo.sql
+```
+
+Demo rows have negative ids, so they never mix with real ones. Remove them
+before loading a new set:
+
+```sh
+npx wrangler d1 execute gps-tracker --remote --command "DELETE FROM locations WHERE id < 0; DELETE FROM sensor_data WHERE id < 0"
+```
+
 ## Add a device
 
 Add its `DEVICE_ID` to `KNOWN_DEVICES` in `src/index.js`. Until then its
