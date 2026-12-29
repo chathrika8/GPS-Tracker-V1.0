@@ -3,8 +3,8 @@
 //
 //   node scripts/demo-data.mjs out.sql [days]
 //
-// Every demo row has a negative id (and fw_version 'demo' for fixes). The
-// dashboard labels those rows "Demo data", and they can be removed with:
+// Every demo row has a negative id (and fw_version 'demo' for fixes). Remove
+// them with:
 //
 //   DELETE FROM locations WHERE id < 0;
 //   DELETE FROM sensor_data WHERE id < 0;
