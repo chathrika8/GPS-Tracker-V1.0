@@ -30,7 +30,7 @@
 
 // — Cloudflare Proxy —
 // The firmware posts to this host/path over raw TCP (port 80).
-// Set up a Cloudflare Worker or similar HTTPS proxy to forward to Supabase.
+// The Worker in server/ receives them and stores them in D1.
 #define PROXY_HOST      "api.yourdomain.com"
 #define PROXY_PATH      "/uplink"
 #define SUPABASE_TABLE  "locations"

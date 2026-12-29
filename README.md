@@ -87,7 +87,7 @@ GPIO  1       ──► Button B (BACK / HANG)
   1. Phase 1 — immediate seed from NVS (last GPS fix saved every 30 s, plus a cell-tower position cached every 5 min). Ephemerides cached from the previous run are replayed via UBX-AID-EPH if they're < 3 h old.
   2. Phase 2 — once GPRS is up, AT+CIPGSMLOC cell-tower lookup runs. If the cell position disagrees with the NVS seed by > 50 km (i.e. the device was carried somewhere while powered off) AND GPS still hasn't fixed, AID-INI is re-sent with the fresher cell position.
   No tokens, no external services, no API keys.
-- **GSM/GPRS data uplink** to a Cloudflare-proxied REST API backed by Supabase, using a persistent HTTP/1.1 keep-alive socket so each batch skips the 2G TCP handshake
+- **GSM/GPRS data uplink** to a Cloudflare Worker backed by D1, using a persistent HTTP/1.1 keep-alive socket so each batch skips the 2G TCP handshake
 - **Two wire formats** - compact binary (~20 B/packet) or short-key JSON (~80 B/packet), selectable from `config.h` so the same firmware can A/B test both on the same Worker
 - **Speed-adaptive buffering** - 1 Hz packets when moving, 15 s when stationary
 - **Adaptive batching** - uplinks fire as soon as a 5-packet batch is ready, with a 5 s flush ceiling so motion reaches the server within seconds
@@ -97,7 +97,7 @@ GPIO  1       ──► Button B (BACK / HANG)
 - **Wi-Fi OTA** - over-the-air firmware updates via GitHub Releases checked every 6 hours
 - **Remote command polling** - dashboard can push commands (schedule updates, reboot, etc.) after each successful uplink
 - **Tracking Schedule** - configurable time windows (up to 4) stored in NVS; checked every minute
-- **Deep Sleep** - long-press BTN_B enters deep sleep; SIM800L RTC alarm can wake the device
+- **Deep Sleep** - the remote `sleep` command enters deep sleep; SIM800L RTC alarm can wake the device
 - **Battery monitoring** - voltage + percentage via `AT+CBC`, updated every 60 s
 - **Uplink diagnostics** - HTTP code, TCP stage, bytes sent all visible on-screen
 
@@ -163,7 +163,7 @@ GPIO  1       ──► Button B (BACK / HANG)
 
 1. **VS Code** with the [PlatformIO IDE](https://platformio.org/install/ide?install=vscode) extension installed.
 2. A **SIM card** with a data plan active on a 2G-compatible network (Hutch SL used by default - change `GPRS_APN` in `config.h` for other carriers).
-3. A **Cloudflare Worker** (or any HTTPS proxy) forwarding `POST /uplink` to your Supabase `locations` table. (See [Cloud Integration](#cloud-integration).)
+3. The **Cloudflare Worker** in [`server/`](server/README.md), deployed to your account.
 
 ### Configuration
 
@@ -252,7 +252,7 @@ Cycle through screens with **BTN_A short press**.
 | **BTN_A** | Long | Toggle display on/off |
 | **BTN_B** | Short (Screen 4) | Trigger connectivity ping test |
 | **BTN_B** | Short (Screen 6) | Toggle Wi-Fi on/off |
-| **BTN_B** | Long | Enter deep sleep |
+| **BTN_B** | Long | Toggle the clock screen |
 
 ---
 
@@ -260,57 +260,15 @@ Cycle through screens with **BTN_A short press**.
 
 ### Data Uplink (GPRS)
 
-#### Why a Cloudflare Proxy is Required
+#### How it works
 
-Supabase's REST API exclusively accepts **HTTPS connections secured with TLS 1.2 or TLS 1.3**. The SIM800L GSM modem, however, only supports legacy SSL (SSLv3 / TLS 1.0) through its `AT+CIPSSL` command - modern HTTPS endpoints actively reject these older handshakes. This means the SIM800L **cannot reach Supabase directly over HTTPS**.
-
-To work around this hardware limitation, the uplink uses the following bridge architecture:
+The SIM800L only supports legacy SSL, which modern HTTPS servers reject. So the device sends plain HTTP on port 80 to a **Cloudflare Worker**, which stores the fixes in a **D1** database:
 
 ```
-  ESP32-C3 + SIM800L                 Internet
-  ───────────────────                ─────────────────────────────────────────
-
-  Plain HTTP POST         ──────►  Cloudflare Worker          HTTPS POST
-  (port 80, no TLS)                (api.yourdomain.com)  ──►  (Supabase REST API)
-  JSON body                         receives plain HTTP        TLS 1.3, full SSL
-                                    forwards securely
-                                    as HTTPS to Supabase
+  ESP32-C3 + SIM800L  ── HTTP POST /uplink ──►  Worker (gps-proxy)  ──►  D1 (gps-tracker)
 ```
 
-1. **SIM800L → Cloudflare Worker** - The device sends a plain `HTTP POST` on port 80 with JSON in the body. No SSL handshake is required, so any 2G modem can communicate reliably.
-2. **Cloudflare Worker → Supabase** - Cloudflare terminates the plain HTTP request on its edge network and re-issues it to Supabase as a proper `HTTPS POST` with a full TLS 1.3 certificate chain. Cloudflare also injects the Supabase API key (`apikey` / `Authorization` headers) server-side, so the secret never needs to be stored on the device.
-3. **Supabase** - Receives a valid, authenticated HTTPS request and inserts the row into the `locations` table.
-
-This pattern is sometimes called an **HTTP-to-HTTPS bridge** or **TLS offloading proxy** and is the standard approach for IoT devices with legacy GSM modems connecting to modern cloud backends.
-
-#### Supabase Table Schema
-
-```sql
-CREATE TABLE locations (
-  id          bigserial PRIMARY KEY,
-  device_id   text,
-  timestamp   bigint,       -- UTC epoch (seconds)
-  latitude    double precision,
-  longitude   double precision,
-  altitude_m  real,
-  speed_kmh   real,
-  course      real,
-  satellites  int,
-  hdop        real,
-  gsm_signal  int,
-  battery_v   real
-);
-```
-
-#### Setting Up the Cloudflare Worker
-
-1. Log in to [Cloudflare Dashboard](https://dash.cloudflare.com) → **Workers & Pages** → Create a new Worker.
-2. Deploy a Worker script that:
-   - Accepts `POST` requests on your chosen route (e.g. `api.yourdomain.com/uplink`)
-   - Reads the JSON body from the incoming plain-HTTP request
-   - Forwards it to `https://<your-project>.supabase.co/rest/v1/locations` with the `apikey` and `Authorization` headers containing your Supabase service-role key
-3. Assign a custom domain (e.g. `api.yourdomain.com`) to the Worker so the device can reach it by hostname.
-4. Update `PROXY_HOST` and `PROXY_PATH` in `config.h` to match your Worker's hostname and route.
+The Worker code, database schema and deploy steps are in [`server/`](server/README.md). Set `PROXY_HOST` and `PROXY_PATH` in `config.h` to the Worker's hostname and `/uplink`.
 
 The uplink pipeline is **fire-and-forget** - sent packets are immediately removed from the buffer. There is no retry queue, ensuring old data is never re-uploaded after a long connectivity outage.
 
