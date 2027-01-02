@@ -31,7 +31,9 @@
 // — Cloudflare Proxy —
 // The firmware posts to this host/path over raw TCP (port 80).
 // The Worker in server/ receives them and stores them in D1.
-#define PROXY_HOST      "api.yourdomain.com"
+// The modem has no TLS, so this host must answer plain HTTP without a redirect
+// to HTTPS. A Worker's own workers.dev address does.
+#define PROXY_HOST      "gps-proxy.youraccount.workers.dev"
 #define PROXY_PATH      "/uplink"
 #define SUPABASE_TABLE  "locations"
 

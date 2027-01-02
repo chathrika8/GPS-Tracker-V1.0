@@ -2,7 +2,7 @@
 
 A Cloudflare Worker backed by a D1 database (`gps-tracker`). It receives data
 from the GPS tracker and the home air quality monitor. The dashboard at
-homeiot.diy reads the same database. It replaces the
+iot.chathrika.com reads the same database. It replaces the
 old Worker that forwarded to Supabase.
 
 | Request | Purpose |
@@ -36,11 +36,18 @@ npx wrangler login
 npm run deploy
 ```
 
-The Worker keeps its name, so `api.homeiot.diy` keeps pointing at it. Check it:
+It answers at two addresses:
+
+| Address | For |
+|---|---|
+| `gps-proxy.chathrika8.workers.dev` | The tracker. Plain HTTP works here, and it doesn't depend on a domain. |
+| `https://api.iot.chathrika.com` | Devices that can do HTTPS. Plain HTTP is redirected, which the tracker can't follow. |
+
+Check it:
 
 ```sh
-curl http://api.homeiot.diy/health                          # ok
-curl -i http://api.homeiot.diy/rest/v1/locations            # 404
+curl http://gps-proxy.chathrika8.workers.dev/health              # ok
+curl -i http://gps-proxy.chathrika8.workers.dev/rest/v1/locations # 404
 ```
 
 To undo a deploy: `gps-proxy` → Deployments → roll back.
@@ -88,7 +95,7 @@ binary uploads are stored under a hex ID.
 In `secrets.h` of AirQualityMonitor_home_c3, set these and re-flash:
 
 ```cpp
-const char* supabaseUrl = "https://api.homeiot.diy/rest/v1/sensor_data";
+const char* supabaseUrl = "https://api.iot.chathrika.com/rest/v1/sensor_data";
 const char* anonKey = "<SENSOR_KEY>";
 ```
 

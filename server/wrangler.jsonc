@@ -1,11 +1,12 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  // Same name as the live Worker, so a deploy replaces it and
-  // api.homeiot.diy keeps pointing at it.
   "name": "gps-proxy",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  "routes": [
+    { "pattern": "api.iot.chathrika.com", "custom_domain": true }
+  ],
   "observability": { "enabled": true },
   "d1_databases": [
     {

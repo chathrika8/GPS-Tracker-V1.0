@@ -186,7 +186,7 @@ Then edit `include/config.h`:
 #define GPRS_PASS     ""
 
 // - Cloudflare Proxy -
-#define PROXY_HOST    "api.yourdomain.com"
+#define PROXY_HOST    "gps-proxy.youraccount.workers.dev"   // must answer plain HTTP
 #define PROXY_PATH    "/uplink"
 #define SUPABASE_TABLE "locations"
 
